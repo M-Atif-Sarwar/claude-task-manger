@@ -5,6 +5,7 @@ so the project's real data/tasks.json is never read or written.
 """
 
 import json
+import logging
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -16,6 +17,7 @@ import pytest
 from src import storage
 from src.models import Task, ValidationError, create_task
 from src.storage import (
+    ENCODING,
     StorageError,
     TaskNotFoundError,
     add_task,
@@ -53,14 +55,14 @@ def test_load_tasks_with_missing_file_returns_empty_list(isolated_storage: Path)
 
 def test_load_tasks_with_empty_file_returns_empty_list(isolated_storage: Path) -> None:
     """A zero-byte file is treated as an empty task list."""
-    isolated_storage.write_text("", encoding="utf-8")
+    isolated_storage.write_text("", encoding=ENCODING)
     assert load_tasks(path=isolated_storage) == []
 
 
 @pytest.mark.parametrize("text", [" ", "\n", " \t\r\n "])
 def test_load_tasks_with_whitespace_only_file_returns_empty_list(isolated_storage: Path, text: str) -> None:
     """A file containing only whitespace is treated as an empty task list."""
-    isolated_storage.write_text(text, encoding="utf-8")
+    isolated_storage.write_text(text, encoding=ENCODING)
     assert load_tasks(path=isolated_storage) == []
 
 
@@ -68,7 +70,7 @@ def test_load_tasks_with_valid_file_returns_task(
     isolated_storage: Path, valid_record: dict[str, Any]
 ) -> None:
     """A file holding one valid record loads as one equal Task."""
-    isolated_storage.write_text(json.dumps([valid_record]), encoding="utf-8")
+    isolated_storage.write_text(json.dumps([valid_record]), encoding=ENCODING)
     assert load_tasks(path=isolated_storage) == [
         Task(
             id=1,
@@ -86,7 +88,7 @@ def test_load_tasks_returns_tasks_sorted_by_id(
 ) -> None:
     """Records stored out of order are returned in ascending id order."""
     records = [{**valid_record, "id": task_id, "title": f"Task {task_id}"} for task_id in (3, 1, 2)]
-    isolated_storage.write_text(json.dumps(records), encoding="utf-8")
+    isolated_storage.write_text(json.dumps(records), encoding=ENCODING)
     assert _ids(load_tasks(path=isolated_storage)) == [1, 2, 3]
 
 
@@ -115,7 +117,7 @@ def test_load_tasks_with_bad_record_names_the_index(
 ) -> None:
     """When one record is invalid, the StorageError message names its position."""
     bad_record = {**valid_record, "id": 2, "priority": "urgent"}
-    isolated_storage.write_text(json.dumps([valid_record, bad_record]), encoding="utf-8")
+    isolated_storage.write_text(json.dumps([valid_record, bad_record]), encoding=ENCODING)
     with pytest.raises(StorageError, match="index 1"):
         load_tasks(path=isolated_storage)
 
@@ -133,7 +135,7 @@ def test_load_tasks_with_duplicate_ids_raises_storage_error(
     isolated_storage: Path, valid_record: dict[str, Any]
 ) -> None:
     """Two records sharing an id raise StorageError rather than loading silently."""
-    isolated_storage.write_text(json.dumps([valid_record, valid_record]), encoding="utf-8")
+    isolated_storage.write_text(json.dumps([valid_record, valid_record]), encoding=ENCODING)
     with pytest.raises(StorageError, match="Duplicate task id 1"):
         load_tasks(path=isolated_storage)
 
@@ -168,7 +170,7 @@ def test_save_tasks_creates_missing_parent_directory(tmp_path: Path) -> None:
 def test_save_tasks_writes_a_json_array_of_task_dicts(isolated_storage: Path) -> None:
     """The file holds a JSON array with one object per task."""
     save_tasks(_tasks(1, 2), path=isolated_storage)
-    payload = json.loads(isolated_storage.read_text(encoding="utf-8"))
+    payload = json.loads(isolated_storage.read_text(encoding=ENCODING))
     assert isinstance(payload, list)
     assert [record["id"] for record in payload] == [1, 2]
     assert payload[0]["title"] == "Task 1"
@@ -177,14 +179,14 @@ def test_save_tasks_writes_a_json_array_of_task_dicts(isolated_storage: Path) ->
 def test_save_tasks_writes_tasks_sorted_by_id(isolated_storage: Path) -> None:
     """Tasks passed in out of order are written in ascending id order."""
     save_tasks(_tasks(3, 1, 2), path=isolated_storage)
-    payload = json.loads(isolated_storage.read_text(encoding="utf-8"))
+    payload = json.loads(isolated_storage.read_text(encoding=ENCODING))
     assert [record["id"] for record in payload] == [1, 2, 3]
 
 
 def test_save_tasks_with_empty_list_writes_empty_array(isolated_storage: Path) -> None:
     """Saving no tasks writes an empty JSON array that loads back as []."""
     save_tasks([], path=isolated_storage)
-    assert json.loads(isolated_storage.read_text(encoding="utf-8")) == []
+    assert json.loads(isolated_storage.read_text(encoding=ENCODING)) == []
     assert load_tasks(path=isolated_storage) == []
 
 
@@ -218,6 +220,27 @@ def test_save_tasks_when_replace_fails_raises_storage_error_and_removes_temp_fil
     with pytest.raises(StorageError, match="Cannot write tasks file"):
         save_tasks(_tasks(1), path=isolated_storage)
     assert list(isolated_storage.parent.iterdir()) == []
+
+
+def test_save_tasks_logs_warning_when_temp_cleanup_also_fails(
+    isolated_storage: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """If the temp file cannot be removed after a failed replace, a warning is logged and StorageError is still raised."""
+
+    def _failing_replace(source: Any, destination: Any) -> None:
+        """Stand-in for os.replace that always fails."""
+        raise OSError("disk full")
+
+    def _failing_unlink(self: Path, missing_ok: bool = False) -> None:
+        """Stand-in for Path.unlink that always fails."""
+        raise OSError("temp file locked")
+
+    monkeypatch.setattr(storage, "os", SimpleNamespace(replace=_failing_replace))
+    monkeypatch.setattr(Path, "unlink", _failing_unlink)
+    with caplog.at_level(logging.WARNING, logger=storage.logger.name):
+        with pytest.raises(StorageError, match="Cannot write tasks file"):
+            save_tasks(_tasks(1), path=isolated_storage)
+    assert any("Could not remove temporary file" in record.getMessage() for record in caplog.records)
 
 
 def test_save_tasks_with_duplicate_ids_raises_and_leaves_file_unchanged(isolated_storage: Path) -> None:
