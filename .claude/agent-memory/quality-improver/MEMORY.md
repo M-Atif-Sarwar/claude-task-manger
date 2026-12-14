@@ -1,0 +1,1 @@
+- [Quality pass tooling](quality_pass_tooling.md) — run coverage via stdlib trace; ignore multi-line signature false misses
