@@ -33,7 +33,7 @@ def write_raw_tasks(isolated_storage: Path) -> Callable[[str], None]:
 
     def _write(text: str) -> None:
         """Write text to the sandboxed tasks file as UTF-8."""
-        isolated_storage.write_text(text, encoding="utf-8")
+        isolated_storage.write_text(text, encoding=storage.ENCODING)
 
     return _write
 
