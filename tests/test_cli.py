@@ -5,8 +5,8 @@ and on the returned exit code. Argparse usage errors raise SystemExit(2) instead
 All file access goes through the ``isolated_storage`` sandbox.
 """
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import pytest
 
