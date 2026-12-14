@@ -7,13 +7,19 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+FIELD_ID = "id"
+FIELD_TITLE = "title"
+FIELD_PRIORITY = "priority"
+FIELD_STATUS = "status"
+FIELD_CREATED_AT = "created_at"
+FIELD_NOTES = "notes"
 VALID_PRIORITIES = frozenset({"low", "normal", "high"})
 VALID_STATUSES = frozenset({"pending", "done"})
 DEFAULT_PRIORITY = "normal"
 DEFAULT_STATUS = "pending"
 MAX_TITLE_LENGTH = 200
 MAX_NOTES_LENGTH = 500
-REQUIRED_TASK_KEYS = frozenset({"id", "title", "priority", "status", "created_at"})
+REQUIRED_TASK_KEYS = frozenset({FIELD_ID, FIELD_TITLE, FIELD_PRIORITY, FIELD_STATUS, FIELD_CREATED_AT})
 
 TIMESTAMP_PRECISION = "seconds"
 UTC_Z_SUFFIX = "Z"
@@ -164,13 +170,13 @@ def apply_updates(
     """
     validated: dict[str, str] = {}
     if title is not None:
-        validated["title"] = validate_title(title)
+        validated[FIELD_TITLE] = validate_title(title)
     if priority is not None:
-        validated["priority"] = validate_priority(priority)
+        validated[FIELD_PRIORITY] = validate_priority(priority)
     if status is not None:
-        validated["status"] = validate_status(status)
+        validated[FIELD_STATUS] = validate_status(status)
     if notes is not None:
-        validated["notes"] = validate_notes(notes)
+        validated[FIELD_NOTES] = validate_notes(notes)
     for field_name, value in validated.items():
         setattr(task, field_name, value)
     return task
@@ -193,10 +199,10 @@ def task_from_dict(data: dict[str, Any]) -> Task:
     if missing:
         raise ValidationError(MSG_RECORD_MISSING_KEYS.format(keys=", ".join(sorted(missing))))
     return Task(
-        id=_validate_task_id(data["id"]),
-        title=validate_title(data["title"]),
-        priority=validate_priority(data["priority"]),
-        status=validate_status(data["status"]),
-        created_at=_validate_created_at(data["created_at"]),
-        notes=validate_notes(data.get("notes", "")),
+        id=_validate_task_id(data[FIELD_ID]),
+        title=validate_title(data[FIELD_TITLE]),
+        priority=validate_priority(data[FIELD_PRIORITY]),
+        status=validate_status(data[FIELD_STATUS]),
+        created_at=_validate_created_at(data[FIELD_CREATED_AT]),
+        notes=validate_notes(data.get(FIELD_NOTES, "")),
     )
