@@ -10,7 +10,15 @@ from typing import Any
 from flask import Flask, Response, jsonify, request
 from werkzeug.exceptions import HTTPException
 
-from src.models import DEFAULT_PRIORITY, ValidationError, task_to_dict
+from src.models import (
+    DEFAULT_PRIORITY,
+    FIELD_NOTES,
+    FIELD_PRIORITY,
+    FIELD_STATUS,
+    FIELD_TITLE,
+    ValidationError,
+    task_to_dict,
+)
 from src.storage import (
     StorageError,
     TaskNotFoundError,
@@ -28,17 +36,16 @@ HTTP_NOT_FOUND = 404
 HTTP_METHOD_NOT_ALLOWED = 405
 HTTP_INTERNAL_ERROR = 500
 
+TASKS_ROUTE = "/tasks"
+TASK_ROUTE = "/tasks/<int:task_id>"
 STATUS_QUERY_PARAM = "status"
-PATCH_FIELDS = frozenset({"title", "priority", "status", "notes"})
+PATCH_FIELDS = frozenset({FIELD_TITLE, FIELD_PRIORITY, FIELD_STATUS, FIELD_NOTES})
 STORAGE_UNAVAILABLE_MESSAGE = "Storage unavailable"
 
 KEY_DATA = "data"
 KEY_ERROR = "error"
 KEY_ID = "id"
 KEY_DELETED = "deleted"
-FIELD_TITLE = "title"
-FIELD_PRIORITY = "priority"
-FIELD_NOTES = "notes"
 DEFAULT_NOTES = ""
 
 MSG_TITLE_REQUIRED = "title is required"
@@ -106,14 +113,14 @@ def handle_http_error(exc: HTTPException) -> tuple[Response, int]:
     return error(exc.description or exc.name, exc.code or HTTP_INTERNAL_ERROR)
 
 
-@app.route("/tasks", methods=["GET"])
+@app.route(TASKS_ROUTE, methods=["GET"])
 def list_tasks_route() -> tuple[Response, int]:
     """List tasks. Query param: status (pending|done)."""
     tasks = list_tasks(status=request.args.get(STATUS_QUERY_PARAM))
     return success([task_to_dict(task) for task in tasks])
 
 
-@app.route("/tasks", methods=["POST"])
+@app.route(TASKS_ROUTE, methods=["POST"])
 def create_task_route() -> tuple[Response, int]:
     """Create a task from a JSON body. Returns 201."""
     body = read_json_object()
@@ -127,13 +134,13 @@ def create_task_route() -> tuple[Response, int]:
     return success(task_to_dict(task), HTTP_CREATED)
 
 
-@app.route("/tasks/<int:task_id>", methods=["GET"])
+@app.route(TASK_ROUTE, methods=["GET"])
 def get_task_route(task_id: int) -> tuple[Response, int]:
     """Return one task by id."""
     return success(task_to_dict(get_task(task_id)))
 
 
-@app.route("/tasks/<int:task_id>", methods=["PATCH"])
+@app.route(TASK_ROUTE, methods=["PATCH"])
 def update_task_route(task_id: int) -> tuple[Response, int]:
     """Update allowed fields of one task."""
     body = read_json_object()
@@ -144,7 +151,7 @@ def update_task_route(task_id: int) -> tuple[Response, int]:
     return success(task_to_dict(task))
 
 
-@app.route("/tasks/<int:task_id>", methods=["DELETE"])
+@app.route(TASK_ROUTE, methods=["DELETE"])
 def delete_task_route(task_id: int) -> tuple[Response, int]:
     """Delete one task by id."""
     task = delete_task(task_id)
